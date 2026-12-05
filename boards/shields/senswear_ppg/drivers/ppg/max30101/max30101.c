@@ -61,6 +61,13 @@ BUILD_ASSERT(DT_NODE_HAS_PROP(MAX30101_NODE, vin_supply),
 BUILD_ASSERT(MAX30101_FIFO_DEPTH <= 32, "MAX30101 FIFO depth must be <= 32");
 BUILD_ASSERT(MAX30101_FIFO_DEPTH > 0, "MAX30101 FIFO depth must be greater than 0");
 #define MAX30101_FIFO_READ_SAMPLES (MAX30101_FIFO_DEPTH * MAX30101_BYTES_PER_CHANNEL)
+#define MAX30101_FIFO_ADC_MASK 0x03FFFFu
+/* FIFO data keeps the ADC's most significant bit at bit 17 at every resolution. */
+#define MAX30101_GREEN_HIGH_THRESHOLD (7u * (MAX30101_FIFO_ADC_MASK + 1u) / 8u)
+#define MAX30101_GREEN_HIGH_SAMPLES 3u
+/* Allow queued samples and one in-progress average to pass after a current change. */
+#define MAX30101_GREEN_SETTLE_SAMPLES (MAX30101_FIFO_DEPTH + 1u)
+
 /** Largest single register burst this driver writes (address + payload). */
 #define MAX30101_I2C_TX_MAX (4)
 
@@ -119,6 +126,10 @@ static struct max30101_t {
 	int led_count;
 	/** Effective per-channel sampling rate in hertz. */
 	float sampling_rate;
+	/** Applied LED3_PA during wrist HR sampling, or zero when current reduction is inactive. */
+	uint8_t wrist_hr_green_amplitude;
+	uint8_t green_high_samples;
+	uint8_t green_settle_samples;
 	/** Running sum used while averaging the proximity LED reading. */
 	uint32_t proximity_led_value_sum;
 	/** Count of proximity readings accumulated so far. */
@@ -236,7 +247,7 @@ static inline void max30101_post_event_isr(enum max30101_event_type event, uint3
 
 static uint32_t max30101_unpack_sample(const uint8_t* sample) {
 	return ((uint32_t) sample[0] << 16 | (uint32_t) sample[1] << 8 | (uint32_t) sample[2]) &
-		   0x03FFFF;
+		   MAX30101_FIFO_ADC_MASK;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -713,6 +724,9 @@ int max30101_config(const struct max30101_config_t* config) {
 
 	max30101.led_count = max30101_count_leds(cfg);
 	max30101.sampling_rate = max30101_compute_sampling_rate(cfg);
+	max30101.wrist_hr_green_amplitude = 0;
+	max30101.green_high_samples = 0;
+	max30101.green_settle_samples = 0;
 	max30101.state.bits.bDetectingProximity = 0;
 	max30101.state.bits.bSampling = 0;
 	max30101.state.bits.bConfigured = 1;
@@ -854,6 +868,40 @@ static int max30101_drain_fifo(void) {
 	return samples;
 }
 
+/** Back off LED3 current after sustained high green readings. The caller owns the bus. */
+static void max30101_reduce_green_current_locked(void) {
+	uint8_t amplitude = max30101.wrist_hr_green_amplitude;
+	if (max30101.state.bits.bSampling == 0 || amplitude <= 1u) {
+		return;
+	}
+
+	for (size_t i = 0; i < max30101.sample_count; ++i) {
+		if (max30101.green_settle_samples > 0) {
+			--max30101.green_settle_samples;
+			continue;
+		}
+		if (max30101.samples[i].green < MAX30101_GREEN_HIGH_THRESHOLD) {
+			max30101.green_high_samples = 0;
+			continue;
+		}
+		if (++max30101.green_high_samples < MAX30101_GREEN_HIGH_SAMPLES) {
+			continue;
+		}
+
+		max30101.green_high_samples = 0;
+		uint8_t reduced_amplitude = amplitude / 2u;
+		int ret = max30101_i2c_write_byte(max30101_register_LED3_PA, reduced_amplitude);
+		if (ret != 0) {
+			LOG_WRN("MAX30101 green LED current reduction failed (%d)", ret);
+			return;
+		}
+		max30101.wrist_hr_green_amplitude = reduced_amplitude;
+		max30101.green_settle_samples = MAX30101_GREEN_SETTLE_SAMPLES;
+		LOG_INF("MAX30101 green LED pulse amplitude reduced to 0x%02x", reduced_amplitude);
+		return;
+	}
+}
+
 static int max30101_read_die_temperature(float* temperature_c) {
 	if (temperature_c == NULL) {
 		return -EINVAL;
@@ -930,6 +978,11 @@ int max30101_irq_handler(void) {
 	if (int_status.bits.ppg_rdy || int_status.bits.a_full) {
 		max30101.sample_count = 0; // Reset sample count before draining
 		int ret = max30101_drain_fifo();
+		if (ret <= 0 || int_status.bits.alc_ovf) {
+			max30101.green_high_samples = 0;
+		} else {
+			max30101_reduce_green_current_locked();
+		}
 		if (ret > 0) {
 			max30101_post_event(max30101_event_FifoDataReady,
 								max30101.sample_count,
@@ -974,6 +1027,7 @@ int max30101_enable_wrist_hr_sampling(bool per_sample_irq) {
 		LOG_ERR("Failed to power on MAX30101 LED supply");
 		return -EINVAL;
 	}
+	max30101.wrist_hr_green_amplitude = cfg.green_led_pulse_amplitude_config;
 	// indicate that we are now sampling
 	max30101.state.bits.bSampling = 1;
 	return 0;

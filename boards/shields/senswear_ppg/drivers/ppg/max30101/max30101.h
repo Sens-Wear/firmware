@@ -314,6 +314,9 @@ float max30101_get_sampling_rate(void);
 
 /**
  * @brief Enable wrist heart-rate acquisition (multi-LED mode, three LEDs).
+ * @details Each start applies the configured green LED pulse amplitude. The driver
+ *          reduces the green current during acquisition if the ADC nears full scale
+ *          for consecutive samples.
  *
  * @param per_sample_irq Selects the FIFO notification cadence: true arms PPG_RDY
  *        so the device interrupts on every new sample, false arms A_FULL so it

@@ -51,3 +51,19 @@ Wiring: the top `CMakeLists.txt` reads the `CONFIG_SENSWEAR_TEST_*` symbols,
 derives `TEST_SHIELDS`, and includes `tests/shields/tests.cmake` when it is on;
 that file creates a `test_<driver>` INTERFACE library per enabled test and links
 it into `app`.
+
+## MAX30101 wrist PPG validation
+
+Build the `test_max30101` preset and capture its console output with the PPG shield
+against a still wrist. Check for 50 samples/s per channel and plot `Green` against
+`t` over 20 seconds. Look for distinct pulse peaks and check that they stay below
+the 17-bit ADC ceiling of 262,142 in the left-justified FIFO samples. Once the
+current settles, compare the rate from the peak spacing with a reference heart-rate
+measurement over the same interval.
+
+The green LED starts at `0x32` (10 mA nominal peak). Hold a diffuse white card
+close to the sensor to check the current reduction at high reflectance. Three
+consecutive green samples at or above 229,376 counts trigger a current reduction
+and a console message with the new pulse amplitude. Check that the samples move
+away from full scale as the current settles. Restart sampling at the wrist to
+apply the starting current again.

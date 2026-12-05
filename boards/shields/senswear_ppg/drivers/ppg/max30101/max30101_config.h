@@ -17,7 +17,7 @@
 #endif
 
 #ifndef MAX30101_AVERAGED_SAMPLES
-#define MAX30101_AVERAGED_SAMPLES max30101_averaged_samples_16
+#define MAX30101_AVERAGED_SAMPLES max30101_averaged_samples_8
 #endif
 
 #ifndef MAX30101_LED_PULSEWIDTH
@@ -29,7 +29,8 @@
 #endif
 
 #ifndef MAX30101_SAMPLE_RATE
-#define MAX30101_SAMPLE_RATE max30101_sample_rate_3200Hz
+/* Three 720 us slots fit in a 2.5 ms period at 400 Hz. Averaging eight gives 50 Hz. */
+#define MAX30101_SAMPLE_RATE max30101_sample_rate_400Hz
 #endif
 
 #ifndef MAX30101_RED_LED_PULSE_AMPLITUDE
@@ -41,7 +42,7 @@
 #endif
 
 #ifndef MAX30101_GREEN_LED_PULSE_AMPLITUDE
-#define MAX30101_GREEN_LED_PULSE_AMPLITUDE (0x3) // 0.20mA = 1*0.2
+#define MAX30101_GREEN_LED_PULSE_AMPLITUDE (0x32u) /* 10 mA nominal peak. */
 #endif
 
 #ifndef MAX30101_PROXIMITY_MODE_LED_PULSE_AMPLITUDE
