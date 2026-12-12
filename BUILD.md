@@ -70,7 +70,7 @@ app
 ### Board drivers
 
 `board_drivers.cmake` includes one `<type>_drivers.cmake` per subsystem (bus,
-daughter_if, charger, gauge, imu, led_controller, memory, regulator). Each
+daughter_if, charger, gauge, imu, led_controller, memory, regulator, RTC, battery). Each
 appends its enabled sources / include dirs to `BOARD_DRIVER_SOURCES` and
 `BOARD_DRIVER_INCLUDE_DIRS`, gating directly on the driver's Kconfig symbol:
 
@@ -99,6 +99,19 @@ device event manager (`SENSWEAR_DEVICE_DRIVER_EVENTS`) are infrastructure the
 drivers above depend on or `select`. The `boards/common/` subsystem is always
 compiled and additionally runs `generate_device_driver_dts_ids.py` at configure
 time against the merged `zephyr.dts` to emit `device_driver_dts_ids.h`.
+
+### Battery model
+
+Select the installed cell in the image's `.conf` file with
+`CONFIG_SENSWEAR_BATTERY_GRP160733=y` for the Grepow GRP160733. That is the
+default model. The same choice is available under **SensWear firmware →
+SensWear battery model** in menuconfig.
+
+Each battery model defines the shared `senswear_battery` profile in its own
+source file under `boards/SenseraTechnologies/SensWear/drivers/battery/`.
+To add a model, add its Kconfig choice entry, define its profile, and register
+its source file in `battery_drivers.cmake`. The device manager applies the
+selected profile when preparing the default charger and gauge configurations.
 
 ### Shield drivers
 

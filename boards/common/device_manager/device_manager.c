@@ -19,6 +19,7 @@
 
 #include "device_manager.h"
 
+#include "battery_profile.h"
 #include "device_driver_events.h"
 #include "device_driver_dts_ids.h"
 
@@ -439,20 +440,38 @@ int device_manager_get_default_device_config(enum device_manager_device_type dev
 #else
 		return -ENOTSUP;
 #endif
-	case device_manager_device_Bq25180:
+	case device_manager_device_Bq25180: {
 #if defined(CONFIG_SENSWEAR_BQ25180_DRIVER)
-		bq25180_get_default_lipo_usb_charger_config((struct bq25180_config_t*) config);
+		struct bq25180_config_t* charger = config;
+		bq25180_get_default_lipo_usb_charger_config(charger);
+		charger->charge_voltage = senswear_battery.charge_voltage_mv;
+		charger->charge_current = senswear_battery.charger.charge_current_ma;
+		charger->termination_current = senswear_battery.charger.termination_current;
+		charger->precharge_current = senswear_battery.charger.precharge_current;
+		charger->precharge_threshold = senswear_battery.charger.precharge_threshold;
+		charger->battery_uvlo = senswear_battery.charger.battery_uvlo;
+		charger->battery_ocp_limit = senswear_battery.charger.battery_ocp_limit;
 		return 0;
 #else
 		return -ENOTSUP;
 #endif
-	case device_manager_device_Bq27427:
+	}
+	case device_manager_device_Bq27427: {
 #if defined(CONFIG_SENSWEAR_BQ27427_DRIVER)
-		bq27427_get_default_config((struct bq27427_config_t*) config);
+		struct bq27427_config_t* gauge = config;
+		bq27427_get_default_config(gauge);
+		gauge->battery_type = senswear_battery.gauge.chemistry;
+		gauge->battery_capacity = senswear_battery.gauge.capacity_mah;
+		gauge->battery_energy = senswear_battery.gauge.design_energy_mwh;
+		gauge->battery_termination_voltage = senswear_battery.gauge.empty_voltage_mv;
+		gauge->taper_rate = senswear_battery.gauge.taper_rate;
+		gauge->taper_voltage = senswear_battery.gauge.taper_voltage_mv;
+		gauge->voltage_at_charge_termination = senswear_battery.charge_voltage_mv;
 		return 0;
 #else
 		return -ENOTSUP;
 #endif
+	}
 	case device_manager_device_Max30101:
 #if defined(CONFIG_SHIELD_SENSWEAR_PPG)
 		max30101_get_default_config((struct max30101_config_t*) config);
@@ -505,8 +524,16 @@ int device_manager_config_device(enum device_manager_device_type device, const v
 	}
 	case device_manager_device_Bq25180: {
 #if defined(CONFIG_SENSWEAR_BQ25180_DRIVER)
-		const struct bq25180_config_t* charger_config = (const struct bq25180_config_t*) config;
+		struct bq25180_config_t default_config;
+		const struct bq25180_config_t* charger_config = config;
 
+		if (charger_config == NULL) {
+			int ret = device_manager_get_default_device_config(device, &default_config);
+			if (ret != 0) {
+				return ret;
+			}
+			charger_config = &default_config;
+		}
 		if (!bq25180_config(charger_config)) {
 			return -EIO;
 		}
@@ -521,7 +548,10 @@ int device_manager_config_device(enum device_manager_device_type device, const v
 		struct bq27427_config_t local_config;
 
 		if (config == NULL) {
-			bq27427_get_default_config(&local_config);
+			int ret = device_manager_get_default_device_config(device, &local_config);
+			if (ret != 0) {
+				return ret;
+			}
 		} else {
 			local_config = *(const struct bq27427_config_t*) config;
 		}

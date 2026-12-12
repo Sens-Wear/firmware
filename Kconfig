@@ -240,6 +240,19 @@ config SENSWEAR_DEVICE_MANAGER
 	  isolated device or shield bring-up tests, which replace the application and
 	  do not need the manager.
 
+choice SENSWEAR_BATTERY_MODEL
+	prompt "SensWear battery model"
+	depends on SENSWEAR_DEVICE_MANAGER && (SENSWEAR_BQ25180_DRIVER || SENSWEAR_BQ27427_DRIVER)
+	default SENSWEAR_BATTERY_GRP160733
+	help
+	  Select the cell installed in the device. Its profile supplies the device
+	  manager's default charger and fuel-gauge settings.
+
+config SENSWEAR_BATTERY_GRP160733
+	bool "Grepow GRP160733 (23 mAh, LiPo)"
+
+endchoice
+
 # Driver bring-up tests (tests/drivers). All off by default. Enabling exactly
 # one replaces the application main() with the selected test main(); see
 # tests/drivers/tests.cmake. These are Kconfig symbols (not CMake options) so
